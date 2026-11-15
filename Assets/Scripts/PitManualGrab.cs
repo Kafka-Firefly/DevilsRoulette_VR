@@ -16,6 +16,7 @@ public sealed class PitManualGrab : MonoBehaviour
 
     private ShotgunController m_Gun;
     private Transform m_Root;
+    private static PitManualGrab s_Holder;
     private Rigidbody m_Body;
     private Behaviour m_GrabInteractable;
     private Transform m_Hand;
@@ -131,8 +132,9 @@ public sealed class PitManualGrab : MonoBehaviour
         return false;
     }
 
-    private static void MergeKeyboard(ref bool grip, ref bool trigger, ref string source)
+    private void MergeKeyboard(ref bool grip, ref bool trigger, ref string source)
     {
+        if (m_Node != XRNode.RightHand) return;
         var keyboard = Keyboard.current;
         if (keyboard == null) return;
         if (keyboard.gKey.isPressed) { grip = true; source += "+G"; }
@@ -149,6 +151,8 @@ public sealed class PitManualGrab : MonoBehaviour
     public void Grab()
     {
         if (m_Held || m_Root == null) return;
+        if (s_Holder != null && s_Holder != this) s_Holder.Release();
+        s_Holder = this;
         m_Held = true;
         m_Root.SetParent(m_Hand, true);
         m_LocalPosition = m_Hand.InverseTransformPoint(m_Root.position);
@@ -162,6 +166,7 @@ public sealed class PitManualGrab : MonoBehaviour
     {
         if (!m_Held || m_Gun == null) return;
         m_Held = false;
+        if (s_Holder == this) s_Holder = null;
         m_Root.SetParent(null, true);
         if (m_Body != null) { m_Body.isKinematic = false; m_Body.linearVelocity = Vector3.zero; }
         if (m_GrabInteractable != null) m_GrabInteractable.enabled = true;
