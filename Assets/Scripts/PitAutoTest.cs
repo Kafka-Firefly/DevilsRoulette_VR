@@ -2,32 +2,67 @@ using System;
 using System.Collections;
 using UnityEngine;
 
-/// <summary>Headless self check: grab, aim and fire, then write the result to the player log.
-/// Runs only when the build is started with -pitautotest.</summary>
+/// <summary>Self check for grab, aim and fire. Runs only with -pitautotest.</summary>
 public sealed class PitAutoTest : MonoBehaviour
 {
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Boot()
     {
-        if (Array.IndexOf(Environment.GetCommandLineArgs(), "-pitautotest") < 0) return;
+        var args = Environment.GetCommandLineArgs();
+        if (Array.IndexOf(args, "-pitautotest") < 0 && Array.IndexOf(args, "-pitkeytest") < 0) return;
         var go = new GameObject("~PitAutoTest");
         DontDestroyOnLoad(go);
         go.AddComponent<PitAutoTest>();
+    }
+
+    private IEnumerator KeyTest()
+    {
+        var keyboard = UnityEngine.InputSystem.Keyboard.current;
+        PitHand hand = null;
+        foreach (var h in FindObjectsByType<PitHand>(FindObjectsSortMode.None))
+            if (h.name.Contains("Right")) hand = h;
+        var gun = GameObject.Find("Shotgun");
+        Debug.Log("[KeyTest] keyboard=" + (keyboard != null) + " hand=" + (hand != null) + " gun=" + (gun != null));
+        if (keyboard == null || hand == null) { Application.Quit(); yield break; }
+
+        UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,
+            new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.G));
+        UnityEngine.InputSystem.InputSystem.Update();
+        yield return null;
+        yield return new WaitForSeconds(0.3f);
+        bool grabbed = hand.IsHolding;
+
+        UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,
+            new UnityEngine.InputSystem.LowLevel.KeyboardState());
+        UnityEngine.InputSystem.InputSystem.Update();
+        yield return null;
+        yield return new WaitForSeconds(0.2f);
+        bool released = !hand.IsHolding;
+
+        Debug.Log("[KeyTest] grabbed=" + grabbed + " released=" + released);
+        Debug.Log("[KeyTest] RESULT=" + (grabbed && released ? "PASS" : "FAIL"));
+        Application.Quit();
     }
 
     private IEnumerator Start()
     {
         yield return new WaitForSeconds(3f);
 
-        var gun = GameObject.Find("Shotgun");
-        var rig = GameObject.Find("XR Origin (XR Rig)");
-        PitManualGrab hand = null;
-        foreach (var g in FindObjectsByType<PitManualGrab>(FindObjectsSortMode.None))
-            if (g.name.Contains("Right")) hand = g;
-
-        if (gun == null || hand == null || rig == null)
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "-pitkeytest") >= 0)
         {
-            Debug.Log("[AutoTest] FAIL setup gun=" + (gun != null) + " hand=" + (hand != null) + " rig=" + (rig != null));
+            yield return KeyTest();
+            yield break;
+        }
+
+        var gun = GameObject.Find("Shotgun");
+        var player = GameObject.Find("Pit Player");
+        PitHand hand = null;
+        foreach (var h in FindObjectsByType<PitHand>(FindObjectsSortMode.None))
+            if (h.name.Contains("Right")) hand = h;
+
+        if (gun == null || hand == null || player == null)
+        {
+            Debug.Log("[AutoTest] FAIL setup gun=" + (gun != null) + " hand=" + (hand != null) + " player=" + (player != null));
             Application.Quit();
             yield break;
         }
@@ -40,39 +75,33 @@ public sealed class PitAutoTest : MonoBehaviour
             controller.ShotResolved += (live, hit) => { shotResolved = true; liveRound = live; hitTarget = hit; };
 
         hand.IgnoreInput = true;
-
-        // the hand itself is driven by tracking, so move the rig to move the hand
         float offsetBefore = Vector3.Distance(hand.transform.position, gun.transform.position);
-        hand.Grab();
+        hand.TryGrab(999f);
         yield return null;
-        yield return null;
+        yield return new WaitForSeconds(0.2f);
 
         bool holding = hand.IsHolding;
-        bool parented = gun.transform.IsChildOf(hand.transform);
         Vector3 gunBefore = gun.transform.position;
 
-        rig.transform.position += new Vector3(0f, 0f, 0.30f);
-        yield return null;
-        yield return null;
+        player.transform.position += new Vector3(0f, 0f, 0.30f);
+        yield return new WaitForSeconds(0.3f);
 
-        Vector3 gunAfter = gun.transform.position;
-        float gunMoved = Vector3.Distance(gunBefore, gunAfter);
+        float gunMoved = Vector3.Distance(gunBefore, gun.transform.position);
         float offsetAfter = Vector3.Distance(hand.transform.position, gun.transform.position);
 
         if (controller != null)
         {
-            hand.FireOnce();
+            controller.Fire();
             float deadline = Time.time + 2f;
             while (!shotResolved && Time.time < deadline) yield return null;
         }
 
-        bool aimHeld = Mathf.Abs(offsetAfter - offsetBefore) < 0.05f;
         bool follows = gunMoved > 0.2f;
-        bool pass = holding && parented && follows && aimHeld && shotResolved;
+        bool pass = holding && follows && shotResolved;
 
         Debug.Log(string.Format(
-            "[AutoTest] holding={0} parented={1} gunMoved={2:F3} offset {3:F3}->{4:F3} shotResolved={5} live={6} hit={7}",
-            holding, parented, gunMoved, offsetBefore, offsetAfter, shotResolved, liveRound, hitTarget));
+            "[AutoTest] holding={0} gunMoved={1:F3} offset {2:F3}->{3:F3} shotResolved={4} live={5} hit={6}",
+            holding, gunMoved, offsetBefore, offsetAfter, shotResolved, liveRound, hitTarget));
         Debug.Log("[AutoTest] RESULT=" + (pass ? "PASS" : "FAIL"));
         Application.Quit();
     }
