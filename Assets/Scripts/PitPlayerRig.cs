@@ -32,6 +32,10 @@ public sealed class PitPlayerRig : MonoBehaviour
 
     private void Update()
     {
+        // XR Simulation and some headsets report the head device a few frames after Start.
+        // Re-check it so the rig can leave desktop mode once the runtime is ready.
+        var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+        XrActive = head.isValid;
         if (XrActive) TrackHead();
         else Desktop();
     }

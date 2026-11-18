@@ -23,7 +23,7 @@ public sealed class PitHand : MonoBehaviour
     private ShotgunController m_Shotgun;
     private bool m_Holding;
     private bool m_LastGrip;
-    private float m_NextFire;
+    private bool m_LastTrigger;
     private Transform m_Head;
     private Vector3 m_DesktopHome;
 
@@ -54,8 +54,9 @@ public sealed class PitHand : MonoBehaviour
 
     private void Update()
     {
-        if (PitPlayerRig.XrActive) TrackFromDevice();
-        else FollowHead();
+        // Read controller poses whenever available, even if the head device has not
+        // become valid yet (common while XR Simulation is starting).
+        if (!TrackFromDevice()) FollowHead();
 
         if (IgnoreInput) return;
         if (!ReadInput(out bool grip, out bool trigger, out float reach)) return;
@@ -63,25 +64,35 @@ public sealed class PitHand : MonoBehaviour
         if (!m_Holding && grip && !m_LastGrip) TryGrab(reach);
         else if (m_Holding && !grip) Release();
 
-        if (m_Holding && trigger && Time.time >= m_NextFire)
+        if (m_Holding && trigger && !m_LastTrigger)
         {
-            m_NextFire = Time.time + 0.4f;
             if (m_Shotgun != null) m_Shotgun.Fire();
             Debug.Log("[PitHand] fired by " + name);
         }
 
         m_LastGrip = grip;
+        m_LastTrigger = trigger;
     }
 
-    private void TrackFromDevice()
+    private bool TrackFromDevice()
     {
         var device = InputDevices.GetDeviceAtXRNode(m_Node);
-        if (!device.isValid) return;
+        if (!device.isValid) return false;
+
+        bool hasPosition = false;
+        bool hasRotation = false;
 
         if (device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.devicePosition, out Vector3 position))
+        {
             transform.localPosition = position;
+            hasPosition = true;
+        }
         if (device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.deviceRotation, out Quaternion rotation))
+        {
             transform.localRotation = rotation;
+            hasRotation = true;
+        }
+        return hasPosition || hasRotation;
     }
 
     private void FollowHead()
@@ -105,18 +116,24 @@ public sealed class PitHand : MonoBehaviour
 
             var g = device.TryGetChildControl<ButtonControl>("gripPressed");
             var t = device.TryGetChildControl<ButtonControl>("triggerPressed");
-            if (g == null && t == null) continue;
+            var gv = device.TryGetChildControl<AxisControl>("grip");
+            var tv = device.TryGetChildControl<AxisControl>("trigger");
+            if (g == null && t == null && gv == null && tv == null) continue;
 
-            grip = g != null && g.isPressed;
-            trigger = t != null && t.isPressed;
+            grip = (g != null && g.isPressed) || (gv != null && gv.ReadValue() >= 0.65f);
+            trigger = (t != null && t.isPressed) || (tv != null && tv.ReadValue() >= 0.65f);
             return true;
         }
 
         var xr = InputDevices.GetDeviceAtXRNode(m_Node);
         if (xr.isValid)
         {
-            grip = xr.TryGetFeatureValue(UnityEngine.XR.CommonUsages.gripButton, out bool gv) && gv;
-            trigger = xr.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool tv) && tv;
+            bool gripButton = xr.TryGetFeatureValue(UnityEngine.XR.CommonUsages.gripButton, out bool gv) && gv;
+            bool triggerButton = xr.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool tv) && tv;
+            bool gripValue = xr.TryGetFeatureValue(UnityEngine.XR.CommonUsages.grip, out float ga) && ga >= 0.65f;
+            bool triggerValue = xr.TryGetFeatureValue(UnityEngine.XR.CommonUsages.trigger, out float ta) && ta >= 0.65f;
+            grip = gripButton || gripValue;
+            trigger = triggerButton || triggerValue;
             return true;
         }
 
@@ -124,7 +141,8 @@ public sealed class PitHand : MonoBehaviour
         if (keyboard != null && m_IsRightHand)
         {
             grip = keyboard.gKey.isPressed;
-            trigger = keyboard.fKey.isPressed;
+            var mouse = Mouse.current;
+            trigger = keyboard.fKey.isPressed || (mouse != null && mouse.leftButton.isPressed);
             return true;
         }
 

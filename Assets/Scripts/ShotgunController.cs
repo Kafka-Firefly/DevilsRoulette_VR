@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
@@ -13,6 +14,7 @@ public sealed class ShotgunController : MonoBehaviour
     private const int ProceduralSampleRate = 22050;
     private static AudioClip generatedLiveShot;
     private static AudioClip generatedClick;
+    private static Material tracerMaterial;
 
     [SerializeField] private Transform barrelTip;
     [SerializeField] private Transform playerHead;
@@ -32,6 +34,9 @@ public sealed class ShotgunController : MonoBehaviour
     private int chamberIndex;
     private int roundNumber = 1;
     private int targetHits;
+    private LineRenderer bulletTracer;
+    private Coroutine tracerRoutine;
+    private float nextFireTime;
 
     private void Awake()
     {
@@ -50,6 +55,8 @@ public sealed class ShotgunController : MonoBehaviour
             clickSound = GetGeneratedClick();
         if (playerHead == null && Camera.main != null)
             playerHead = Camera.main.transform;
+
+        EnsureBulletTracer();
 
         roundDisplay = GetComponent<RouletteRoundDisplay>();
         if (roundDisplay == null)
@@ -121,8 +128,19 @@ public sealed class ShotgunController : MonoBehaviour
 
     private void Fire(ActivateEventArgs args)
     {
-        if (barrelTip == null || chambers == null)
+        // PitHand and XRI activation can both report the same trigger press.
+        if (Time.unscaledTime < nextFireTime)
             return;
+        nextFireTime = Time.unscaledTime + 0.08f;
+
+        if (chambers == null)
+            return;
+
+        if (barrelTip == null)
+        {
+            Debug.LogError("Shotgun cannot fire because BarrelTip is not assigned.", this);
+            return;
+        }
 
         if (chamberIndex >= chambers.Length)
         {
@@ -134,6 +152,7 @@ public sealed class ShotgunController : MonoBehaviour
         bool aimedAtSelf = IsAimedAtPlayer();
         bool hitTarget = Physics.Raycast(barrelTip.position, barrelTip.forward,
             out RaycastHit hit, range, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        Vector3 shotEnd = hitTarget ? hit.point : barrelTip.position + barrelTip.forward * range;
         bool targetWasHit = hitTarget &&
                             hit.collider.GetComponentInParent<TargetHitReceiver>() is TargetHitReceiver;
         string feedback;
@@ -141,6 +160,7 @@ public sealed class ShotgunController : MonoBehaviour
         if (liveRound)
         {
             Play(liveShotSound);
+            ShowBulletTracer(shotEnd);
             if (muzzleFlash != null)
                 muzzleFlash.Play();
 
@@ -173,6 +193,70 @@ public sealed class ShotgunController : MonoBehaviour
 
         ShotResolved?.Invoke(liveRound, targetWasHit);
         UpdateRoundDisplay(feedback);
+    }
+
+    private void EnsureBulletTracer()
+    {
+        bulletTracer = GetComponent<LineRenderer>();
+        if (bulletTracer == null)
+            bulletTracer = gameObject.AddComponent<LineRenderer>();
+
+        bulletTracer.useWorldSpace = true;
+        bulletTracer.positionCount = 2;
+        bulletTracer.startWidth = 0.022f;
+        bulletTracer.endWidth = 0.006f;
+        bulletTracer.numCapVertices = 3;
+        bulletTracer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        bulletTracer.receiveShadows = false;
+        bulletTracer.enabled = false;
+
+        if (tracerMaterial == null)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) shader = Shader.Find("Unlit/Color");
+            if (shader != null)
+            {
+                tracerMaterial = new Material(shader) { name = "Shotgun Bullet Tracer" };
+                if (tracerMaterial.HasProperty("_BaseColor"))
+                    tracerMaterial.SetColor("_BaseColor", new Color(1f, 0.48f, 0.08f, 1f));
+                if (tracerMaterial.HasProperty("_Color"))
+                    tracerMaterial.SetColor("_Color", new Color(1f, 0.48f, 0.08f, 1f));
+            }
+        }
+
+        if (tracerMaterial != null)
+            bulletTracer.sharedMaterial = tracerMaterial;
+
+        var gradient = new Gradient();
+        gradient.SetKeys(
+            new[] { new GradientColorKey(new Color(1f, 0.95f, 0.62f), 0f), new GradientColorKey(new Color(1f, 0.24f, 0.025f), 1f) },
+            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.9f, 1f) });
+        bulletTracer.colorGradient = gradient;
+    }
+
+    private void ShowBulletTracer(Vector3 endPoint)
+    {
+        if (bulletTracer == null || barrelTip == null)
+            EnsureBulletTracer();
+        if (bulletTracer == null)
+            return;
+
+        bulletTracer.SetPosition(0, barrelTip.position);
+        bulletTracer.SetPosition(1, endPoint);
+        bulletTracer.enabled = true;
+        if (!Application.isPlaying)
+            return;
+        if (tracerRoutine != null)
+            StopCoroutine(tracerRoutine);
+        tracerRoutine = StartCoroutine(HideBulletTracer());
+    }
+
+    private IEnumerator HideBulletTracer()
+    {
+        yield return new WaitForSeconds(0.14f);
+        if (bulletTracer != null)
+            bulletTracer.enabled = false;
+        tracerRoutine = null;
     }
 
     private void OnGrabbed(SelectEnterEventArgs args)
