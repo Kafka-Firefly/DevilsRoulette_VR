@@ -4,6 +4,8 @@ using UnityEngine;
 public sealed class RouletteRoundDisplay : MonoBehaviour
 {
     private TextMesh displayText;
+    private Renderer accentRenderer;
+    private MaterialPropertyBlock propertyBlock;
 
     private void Awake()
     {
@@ -23,11 +25,18 @@ public sealed class RouletteRoundDisplay : MonoBehaviour
         if (displayText == null)
             return;
 
-        displayText.text = "THE PIT\n" +
+        displayText.text = "THE PIT - LIVE ROUND\n" +
                            "ROUND " + round + "  |  CHAMBER " + spentChambers + " / " + chamberCount + "\n" +
+                           "GOAL: HIT TARGET WHEN LIVE\n" +
                            "TARGET HITS: " + targetHits + "\n" +
-                           Wrap(feedback, 24) + "\n" +
-                           "GRIP  \u00b7  TRIGGER: FIRE";
+                           Wrap(feedback, 30) + "\n" +
+                           "GRIP: PICK UP  \u00b7  TRIGGER: FIRE";
+
+        SetAccent(feedback != null && feedback.StartsWith("YOU WIN")
+            ? new Color(0.12f, 0.72f, 0.34f)
+            : feedback != null && feedback.StartsWith("YOU LOSE")
+                ? new Color(0.9f, 0.08f, 0.045f)
+                : new Color(0.72f, 0.055f, 0.035f));
     }
 
     private static string Wrap(string text, int maxChars)
@@ -82,7 +91,8 @@ public sealed class RouletteRoundDisplay : MonoBehaviour
         accent.transform.SetParent(boardRoot.transform, false);
         accent.transform.localPosition = new Vector3(0f, 0.138f, -0.019f);
         accent.transform.localScale = new Vector3(0.52f, 0.011f, 0.006f);
-        SetUnlitColor(accent.GetComponent<Renderer>(), new Color(0.72f, 0.055f, 0.035f));
+        accentRenderer = accent.GetComponent<Renderer>();
+        SetUnlitColor(accentRenderer, new Color(0.72f, 0.055f, 0.035f));
         Destroy(accent.GetComponent<Collider>());
 
         var textObject = new GameObject("Display Text");
@@ -111,6 +121,26 @@ public sealed class RouletteRoundDisplay : MonoBehaviour
             SetUnlitColor(leg.GetComponent<Renderer>(), new Color(0.36f, 0.27f, 0.14f));
             Destroy(leg.GetComponent<Collider>());
         }
+    }
+
+    private void SetAccent(Color color)
+    {
+        if (accentRenderer == null)
+        {
+            GameObject accent = GameObject.Find("Display Accent");
+            if (accent != null)
+                accentRenderer = accent.GetComponent<Renderer>();
+        }
+
+        if (accentRenderer == null)
+            return;
+
+        if (propertyBlock == null)
+            propertyBlock = new MaterialPropertyBlock();
+        accentRenderer.GetPropertyBlock(propertyBlock);
+        propertyBlock.SetColor("_BaseColor", color);
+        propertyBlock.SetColor("_Color", color);
+        accentRenderer.SetPropertyBlock(propertyBlock);
     }
 
     private static void SetUnlitColor(Renderer renderer, Color color)

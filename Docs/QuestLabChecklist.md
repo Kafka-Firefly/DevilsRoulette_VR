@@ -8,7 +8,7 @@ For a machine with no headset: everything below happens in one lab session with 
 - Quest charged, and **Developer Mode** enabled for the account (Meta Horizon app -> Devices -> Developer Mode).
 - USB-C data cable (charge-only cables do not work).
 - On the lab PC: Android platform-tools (`adb`) - the Unity install already ships one at
-  `C:\Program Files\Unity\Hub\Editor\6000.6.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe`
+  `C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools\adb.exe`
   (or the 6000.3 equivalent).
 
 ## Install and launch

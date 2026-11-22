@@ -4,6 +4,10 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit;
 
+// This one-off migration tool edits an older Starter Assets prefab that still
+// serializes ActionBasedController. Runtime input in ThePit uses PitHand instead.
+#pragma warning disable CS0618
+
 /// <summary>
 /// The Starter Assets rig predates XRI 3.6, where select/activate input moved into
 /// ActionBasedController. Without it the controllers track their pose but never emit a select,
@@ -73,3 +77,4 @@ public static class PitFixControllerInput
         return null;
     }
 }
+#pragma warning restore CS0618

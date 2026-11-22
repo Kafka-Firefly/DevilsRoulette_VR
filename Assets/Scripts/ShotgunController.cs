@@ -15,6 +15,11 @@ public sealed class ShotgunController : MonoBehaviour
     private static AudioClip generatedLiveShot;
     private static AudioClip generatedClick;
     private static Material tracerMaterial;
+    private static Material rebuiltMetal;
+    private static Material rebuiltDarkMetal;
+    private static Material rebuiltWood;
+    private static Material rebuiltBrass;
+    private static Material rebuiltAccent;
 
     [SerializeField] private Transform barrelTip;
     [SerializeField] private Transform playerHead;
@@ -34,9 +39,13 @@ public sealed class ShotgunController : MonoBehaviour
     private int chamberIndex;
     private int roundNumber = 1;
     private int targetHits;
+    private bool gameStarted;
+    private bool gameComplete;
     private LineRenderer bulletTracer;
     private Coroutine tracerRoutine;
     private float nextFireTime;
+
+    public bool GameComplete => gameComplete;
 
     private void Awake()
     {
@@ -56,6 +65,7 @@ public sealed class ShotgunController : MonoBehaviour
         if (playerHead == null && Camera.main != null)
             playerHead = Camera.main.transform;
 
+        BuildFreshGunVisual();
         EnsureBulletTracer();
 
         roundDisplay = GetComponent<RouletteRoundDisplay>();
@@ -63,7 +73,9 @@ public sealed class ShotgunController : MonoBehaviour
             roundDisplay = gameObject.AddComponent<RouletteRoundDisplay>();
 
         ShuffleChambers();
-        UpdateRoundDisplay("Grip to pick up. Aim at the target.");
+        gameStarted = false;
+        gameComplete = false;
+        UpdateRoundDisplay("PICK UP TO START. HIT THE TARGET WHEN THE LIVE ROUND APPEARS.");
     }
 
     private void OnEnable()
@@ -101,13 +113,19 @@ public sealed class ShotgunController : MonoBehaviour
 
     private void OnActivated(ActivateEventArgs args)
     {
-        Fire(args);
+        Fire(args, null);
     }
 
     /// <summary>Fires the next chamber. Public so demos and tests can drive the prototype.</summary>
     public void Fire()
     {
-        Fire(null);
+        Fire(null, null);
+    }
+
+    /// <summary>Fires from the polled controller path and preserves that controller's haptics.</summary>
+    public void FireFromInteractor(XRBaseInputInteractor interactor)
+    {
+        Fire(null, interactor);
     }
 
     /// <summary>Raised after each shot: (liveRound, targetHit).</summary>
@@ -126,7 +144,7 @@ public sealed class ShotgunController : MonoBehaviour
         chamberIndex = 0;
     }
 
-    private void Fire(ActivateEventArgs args)
+    private void Fire(ActivateEventArgs args, XRBaseInputInteractor firingInteractor)
     {
         // PitHand and XRI activation can both report the same trigger press.
         if (Time.unscaledTime < nextFireTime)
@@ -136,6 +154,12 @@ public sealed class ShotgunController : MonoBehaviour
         if (chambers == null)
             return;
 
+        if (gameComplete)
+        {
+            UpdateRoundDisplay("ROUND OVER. RELEASE AND PICK UP TO PLAY AGAIN.");
+            return;
+        }
+
         if (barrelTip == null)
         {
             Debug.LogError("Shotgun cannot fire because BarrelTip is not assigned.", this);
@@ -144,10 +168,12 @@ public sealed class ShotgunController : MonoBehaviour
 
         if (chamberIndex >= chambers.Length)
         {
-            UpdateRoundDisplay("Round complete. Release and pick up the gun for a new round.");
+            gameComplete = true;
+            UpdateRoundDisplay("ROUND OVER. NO LIVE ROUND. RELEASE AND PICK UP TO PLAY AGAIN.");
             return;
         }
 
+        gameStarted = true;
         bool liveRound = chambers[chamberIndex++];
         bool aimedAtSelf = IsAimedAtPlayer();
         bool hitTarget = Physics.Raycast(barrelTip.position, barrelTip.forward,
@@ -168,27 +194,34 @@ public sealed class ShotgunController : MonoBehaviour
             {
                 target.OnShot(hit.point);
                 targetHits++;
-                feedback = "TARGET HIT. Good shot.";
+                feedback = "YOU WIN! LIVE SHOT HIT THE TARGET.";
             }
             else if (aimedAtSelf)
             {
-                feedback = "Live round. No player damage.";
+                feedback = "YOU LOSE. LIVE SHOT MISSED THE TARGET.";
             }
             else
             {
-                feedback = "Live round. The target was missed.";
+                feedback = "YOU LOSE. LIVE SHOT MISSED THE TARGET.";
             }
+
+            gameComplete = true;
 
             if (aimedAtSelf)
                 Debug.Log("Live round aimed toward the player; this prototype causes no damage.", this);
 
-            SendHaptic(args, 0.8f, 0.16f);
+            SendHaptic(args, firingInteractor, 0.8f, 0.16f);
         }
         else
         {
             Play(clickSound);
-            SendHaptic(args, 0.25f, 0.07f);
-            feedback = "Empty chamber.";
+            SendHaptic(args, firingInteractor, 0.25f, 0.07f);
+            feedback = "EMPTY CHAMBER. KEEP AIMING FOR THE LIVE SHOT.";
+            if (chamberIndex >= chambers.Length)
+            {
+                gameComplete = true;
+                feedback = "ROUND OVER. NO LIVE ROUND. RELEASE AND PICK UP TO PLAY AGAIN.";
+            }
         }
 
         ShotResolved?.Invoke(liveRound, targetWasHit);
@@ -234,6 +267,125 @@ public sealed class ShotgunController : MonoBehaviour
         bulletTracer.colorGradient = gradient;
     }
 
+    /// <summary>Builds a clean, high contrast shotgun at runtime so the held prop is easy to see in VR.</summary>
+    private void BuildFreshGunVisual()
+    {
+        if (!Application.isPlaying || transform.Find("Rebuilt Gun Visual") != null)
+            return;
+
+        foreach (var oldRenderer in GetComponentsInChildren<Renderer>(true))
+        {
+            if (oldRenderer.transform == transform || oldRenderer is LineRenderer)
+                continue;
+            if (muzzleFlash != null && (oldRenderer.transform == muzzleFlash.transform ||
+                                        oldRenderer.transform.IsChildOf(muzzleFlash.transform)))
+                continue;
+            oldRenderer.enabled = false;
+        }
+
+        foreach (var oldCollider in GetComponentsInChildren<Collider>(true))
+        {
+            if (oldCollider.transform != transform)
+                oldCollider.enabled = false;
+        }
+
+        rebuiltMetal ??= MakeMaterial("Rebuilt Shotgun Metal", new Color(0.16f, 0.22f, 0.25f), 0.78f);
+        rebuiltDarkMetal ??= MakeMaterial("Rebuilt Shotgun Dark Metal", new Color(0.035f, 0.05f, 0.06f), 0.52f);
+        rebuiltWood ??= MakeMaterial("Rebuilt Shotgun Wood", new Color(0.30f, 0.13f, 0.055f), 0.12f);
+        rebuiltBrass ??= MakeMaterial("Rebuilt Shotgun Brass", new Color(0.78f, 0.43f, 0.11f), 0.7f);
+        rebuiltAccent ??= MakeMaterial("Rebuilt Shotgun Cyan", new Color(0.025f, 0.55f, 0.76f), 0.38f);
+
+        var visual = new GameObject("Rebuilt Gun Visual").transform;
+        visual.SetParent(transform, false);
+
+        AddGunPart(visual, "Wooden Butt Stock", PrimitiveType.Cube, new Vector3(0f, -0.005f, -0.36f),
+            new Vector3(0.115f, 0.15f, 0.48f), Quaternion.identity, rebuiltWood);
+        AddGunPart(visual, "Rubber Butt Pad", PrimitiveType.Cube, new Vector3(0f, -0.005f, -0.615f),
+            new Vector3(0.12f, 0.17f, 0.045f), Quaternion.identity, rebuiltDarkMetal);
+        AddGunPart(visual, "Steel Receiver", PrimitiveType.Cube, new Vector3(0f, 0.005f, -0.005f),
+            new Vector3(0.16f, 0.17f, 0.31f), Quaternion.identity, rebuiltMetal);
+        AddGunPart(visual, "Receiver Side Plate", PrimitiveType.Cube, new Vector3(0f, 0.025f, 0.015f),
+            new Vector3(0.173f, 0.07f, 0.19f), Quaternion.identity, rebuiltDarkMetal);
+        AddGunPart(visual, "Pump Fore End", PrimitiveType.Cube, new Vector3(0f, -0.065f, 0.245f),
+            new Vector3(0.13f, 0.085f, 0.25f), Quaternion.identity, rebuiltWood);
+        AddGunPart(visual, "Main Barrel", PrimitiveType.Cylinder, new Vector3(0f, 0.07f, 0.39f),
+            new Vector3(0.066f, 0.48f, 0.066f), Quaternion.Euler(90f, 0f, 0f), rebuiltDarkMetal);
+        AddGunPart(visual, "Magazine Tube", PrimitiveType.Cylinder, new Vector3(0f, -0.035f, 0.39f),
+            new Vector3(0.035f, 0.43f, 0.035f), Quaternion.Euler(90f, 0f, 0f), rebuiltMetal);
+        AddGunPart(visual, "Barrel Muzzle Ring", PrimitiveType.Cylinder, new Vector3(0f, 0.07f, 0.815f),
+            new Vector3(0.079f, 0.035f, 0.079f), Quaternion.Euler(90f, 0f, 0f), rebuiltBrass);
+        AddGunPart(visual, "Pistol Grip", PrimitiveType.Cube, new Vector3(0f, -0.13f, -0.12f),
+            new Vector3(0.10f, 0.21f, 0.105f), Quaternion.Euler(-14f, 0f, 0f), rebuiltWood);
+        AddGunPart(visual, "Trigger", PrimitiveType.Cube, new Vector3(0f, -0.093f, 0.015f),
+            new Vector3(0.018f, 0.055f, 0.018f), Quaternion.identity, rebuiltBrass);
+        AddGunPart(visual, "Front Sight", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0.76f),
+            new Vector3(0.025f, 0.05f, 0.04f), Quaternion.identity, rebuiltAccent);
+        AddGunPart(visual, "Rear Sight", PrimitiveType.Cube, new Vector3(0f, 0.105f, 0.105f),
+            new Vector3(0.06f, 0.035f, 0.05f), Quaternion.identity, rebuiltBrass);
+
+        if (barrelTip == null)
+        {
+            barrelTip = new GameObject("BarrelTip").transform;
+            barrelTip.SetParent(transform, false);
+        }
+        barrelTip.localPosition = new Vector3(0f, 0.07f, 0.855f);
+        barrelTip.localRotation = Quaternion.identity;
+
+        var attach = transform.Find("Attach");
+        if (attach == null)
+        {
+            attach = new GameObject("Attach").transform;
+            attach.SetParent(transform, false);
+        }
+        attach.localPosition = new Vector3(0f, -0.105f, -0.12f);
+        attach.localRotation = Quaternion.identity;
+        grabInteractable.attachTransform = attach;
+
+        if (muzzleFlash != null)
+        {
+            muzzleFlash.transform.localPosition = barrelTip.localPosition;
+            muzzleFlash.transform.localRotation = Quaternion.identity;
+        }
+
+        var rootCollider = GetComponent<BoxCollider>();
+        if (rootCollider == null) rootCollider = gameObject.AddComponent<BoxCollider>();
+        rootCollider.center = new Vector3(0f, -0.005f, 0.13f);
+        rootCollider.size = new Vector3(0.22f, 0.26f, 1.48f);
+
+        var body = GetComponent<Rigidbody>();
+        if (body != null)
+        {
+            body.mass = 2.4f;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+        }
+    }
+
+    private static Material MakeMaterial(string materialName, Color color, float metallic)
+    {
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) shader = Shader.Find("Standard");
+        if (shader == null) shader = Shader.Find("Unlit/Color");
+        var material = new Material(shader) { name = materialName, color = color };
+        if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", metallic);
+        if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.36f);
+        return material;
+    }
+
+    private static void AddGunPart(Transform parent, string partName, PrimitiveType type,
+        Vector3 localPosition, Vector3 localScale, Quaternion localRotation, Material material)
+    {
+        var part = GameObject.CreatePrimitive(type);
+        part.name = partName;
+        part.transform.SetParent(parent, false);
+        part.transform.localPosition = localPosition;
+        part.transform.localScale = localScale;
+        part.transform.localRotation = localRotation;
+        var collider = part.GetComponent<Collider>();
+        if (collider != null) Destroy(collider);
+        var renderer = part.GetComponent<Renderer>();
+        if (renderer != null) renderer.sharedMaterial = material;
+    }
+
     private void ShowBulletTracer(Vector3 endPoint)
     {
         if (bulletTracer == null || barrelTip == null)
@@ -261,21 +413,36 @@ public sealed class ShotgunController : MonoBehaviour
 
     private void OnGrabbed(SelectEnterEventArgs args)
     {
-        if (chambers != null && chamberIndex >= chambers.Length)
+        NotifyManualGrab();
+    }
+
+    /// <summary>Starts or resets a round when PitHand uses its direct attach fallback.</summary>
+    public void NotifyManualGrab()
+    {
+        if (!gameStarted)
         {
-            roundNumber++;
-            ShuffleChambers();
-            UpdateRoundDisplay("New round. Aim at the target and press the trigger.");
+            gameStarted = true;
+            UpdateRoundDisplay("ROUND STARTED. HIT THE TARGET WHEN THE LIVE ROUND APPEARS.");
             return;
         }
 
-        UpdateRoundDisplay("Gun picked up. Press the trigger to fire.");
+        if (gameComplete)
+        {
+            roundNumber++;
+            targetHits = 0;
+            ShuffleChambers();
+            gameComplete = false;
+            UpdateRoundDisplay("NEW ROUND. HIT THE TARGET WHEN THE LIVE ROUND APPEARS.");
+            return;
+        }
+
+        UpdateRoundDisplay("ROUND IN PROGRESS. KEEP AIMING FOR THE LIVE SHOT.");
     }
 
     private void UpdateRoundDisplay(string feedback)
     {
-        if (chambers != null && chamberIndex >= chambers.Length)
-            feedback = "ROUND COMPLETE. RELEASE THE GUN.";
+        if (chambers != null && chamberIndex >= chambers.Length && !gameComplete)
+            feedback = "ROUND OVER. RELEASE AND PICK UP TO PLAY AGAIN.";
 
         if (roundDisplay != null)
             roundDisplay.Show(roundNumber, chamberIndex, chamberCount, targetHits, feedback);
@@ -341,11 +508,11 @@ public sealed class ShotgunController : MonoBehaviour
         return generatedClick;
     }
 
-    private static void SendHaptic(ActivateEventArgs args, float amplitude, float duration)
+    private static void SendHaptic(ActivateEventArgs args, XRBaseInputInteractor firingInteractor, float amplitude, float duration)
     {
-        if (args == null)
-            return;
-        if (args.interactorObject is XRBaseInputInteractor inputInteractor)
-            inputInteractor.SendHapticImpulse(amplitude, duration);
+        if (args != null && args.interactorObject is XRBaseInputInteractor actionInteractor)
+            actionInteractor.SendHapticImpulse(amplitude, duration);
+        else if (firingInteractor != null)
+            firingInteractor.SendHapticImpulse(amplitude, duration);
     }
 }

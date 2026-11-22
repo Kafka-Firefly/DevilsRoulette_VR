@@ -1,6 +1,6 @@
 # Devil's Roulette VR Prototype
 
-A focused Meta Quest 2 interaction prototype made with Unity 6.6 and XR Interaction Toolkit 3.6.1. It explores a small part of *Devil's Roulette -The Pit-* through direct object handling, uncertain outcomes, and clear sensory feedback.
+A focused Meta Quest 2 interaction prototype made with Unity 6.3 (6000.3.28f1) and XR Interaction Toolkit 3.7.0. It explores a small part of *Devil's Roulette -The Pit-* through direct object handling, uncertain outcomes, and clear sensory feedback.
 
 For the assessment 2 submission map (what to hand in, how to build, what is still missing), see [SUBMISSION.md](SUBMISSION.md).
 
@@ -22,8 +22,8 @@ Open `Assets/Scenes/ThePit.unity` to view the main scene. The player can pick up
 | Controller hovers the gun | Base colour warms up | - | - |
 | Gun grabbed / released | Highlight clears | Short handle click | 0.28 / 0.12 pulse |
 | Empty chamber | Placard shows the chamber count | Dry click | 0.25, 0.07 s |
-| Live round | Muzzle flash, recoil, ring flash, bullet mark | Shot, then a metallic clank at the plate | 0.8, 0.16 s |
-| Round complete | Placard reads `ROUND COMPLETE` | - | - |
+| Live round | Muzzle flash, visible tracer, ring flash, bullet mark | Shot, then a metallic clank at the plate | 0.8, 0.16 s |
+| Live round resolves | Placard shows `YOU WIN` or `YOU LOSE`; grip again restarts | Shot / impact audio | 0.8, 0.16 s |
 | Gun dropped out of reach | Gun returns to the table after 2.5 s | - | - |
 
 ## Scene layout
@@ -65,7 +65,8 @@ Without those, the spot lights in the scene do not light anything.
 
 ## Demo video
 
-`Demo_ThePit.mp4` (2:20, 1600x900, 30 fps) was rendered straight out of the project with a scripted take.
+The repository includes tools for a scripted editor capture. It does not contain a real-headset recording;
+the assessment video must be recorded on the target device.
 
 - `Assets/PitDemo/PitDemoDirector.cs` - timeline of camera keys, gun poses, six chamber shots, muzzle flash, recoil and shake. It renders frames synchronously in Edit mode from the real gameplay systems, so the chamber logic, status placard and impact marks in the video are the real ones.
 - `Assets/Editor/PitDemo/PitDemoCapture.cs` - batch entry point (`PitDemoCapture.Run`, `RunProbe`, `RunTest`).
@@ -89,9 +90,17 @@ These are runtime-safe and are also useful for tests:
 - `TargetHitReceiver.Initialize()`, `OnShot(Vector3 worldPoint)`, `ClearHit()`. Hits now leave a bullet mark on the plate and spawn a short impact puff.
 - `RouletteRoundDisplay.Build()`; the placard is narrower, tilted, and its feedback line wraps automatically.
 
+### Assessment 3 mini-game loop
+
+Each run starts when the player picks up the shotgun. The six chambers are shuffled with one live round.
+Empty chambers let the player keep aiming; when the live round appears, hitting the target wins and a miss
+loses. The world-space placard states the objective and result, the target flashes and marks successful
+hits, and shot audio, impact audio, and controller haptics reinforce the outcome. Releasing and picking up
+the shotgun starts another randomized run. The loop is intentionally short and single-player.
+
 ## Controls
 
-Use the right controller's grip to pick up the shotgun and its trigger to fire. After all six chambers have been used, release and pick up the shotgun to begin another randomized round. Aim at the target to register hits.
+Use either controller's grip to pick up the shotgun and its trigger to fire. Aim at the target through the empty chambers; the shuffled live round ends the run with a win on a hit or a loss on a miss. Release and pick up the shotgun to begin another randomized round.
 
 ### Desktop simulation in the Unity Editor
 
@@ -116,17 +125,18 @@ Record several short takes (pick up, aim, fire, look at the chamber readout) and
 
 ## Project setup
 
-- Unity Editor: `6000.6.7f1`
-- XR Interaction Toolkit: `3.6.1`
-- OpenXR: `1.18.0`
-- Meta OpenXR: `2.6.1`
-- Android target: ARM64, IL2CPP, API 34
+- Unity Editor: `6000.3.28f1`
+- XR Interaction Toolkit: `3.7.0`
+- OpenXR: `1.19.0`
+- Meta OpenXR: `2.7.0`
+- URP: `17.3.0`
+- Android target: ARM64, IL2CPP, API 35
 - Meta Quest Support and Quest 2 are enabled in the Android OpenXR settings.
 - URP: `Performance URP Config` (Low quality level) with additional lights, HDR, and local shadows enabled by the art pass.
 
 ## Build
 
-1. Open this project with Unity `6000.6.7f1`.
+1. Open this project with Unity `6000.3.28f1`.
 2. Open `Assets/Scenes/ThePit.unity`.
 3. Select Android in Build Profiles and confirm that `ThePit` is the first enabled scene.
 4. Build an APK after installing Android Build Support, Android SDK & NDK Tools, and OpenJDK for this Unity version.

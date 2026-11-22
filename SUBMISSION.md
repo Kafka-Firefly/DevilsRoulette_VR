@@ -28,7 +28,7 @@ Out of scope on purpose: the original's story, level layout, art, menus, scoring
 
 ## Running it
 
-1. Open with Unity **6000.6.7f1** (OpenXR, XR Interaction Toolkit 3.6.1, URP).
+1. Open with Unity **6000.3.28f1** (OpenXR 1.19.0, XR Interaction Toolkit 3.7.0, URP 17.3.0).
 2. Open `Assets/Scenes/ThePit.unity`.
 3. Press Play. The XR Device Simulator starts automatically in the Editor:
    right mouse to look, `Y` to drive the right controller, `G` to grip, left click to fire.
@@ -40,15 +40,14 @@ Unity.exe -batchmode -quit -projectPath <project> -buildTarget Android ^
   -executeMethod PitAndroidBuilder.BuildApk -logFile <log>
 ```
 
-Output: `Builds/ThePit.apk` — arm64-v8a, `minSdk 29`, `targetSdk 34`, debug-signed,
+Output: `Builds/ThePit.apk` — arm64-v8a, `minSdk 29`, `targetSdk 35`, debug-signed,
 package `com.tus.devilsroulette.thepit`. Install with `adb install -r`, launch with
 `adb shell am start -n com.tus.devilsroulette.thepit/com.unity3d.player.UnityPlayerGameActivity`.
 
 ## Video
 
-`Demo_ThePit.mp4` (2:20, 1600x900, 30 fps) lives next to the project folder and is **not** committed
-(it is 57 MB). It is an in-engine capture, not headset footage — the device capture still has to be
-recorded on a lab Quest using `Docs/QuestLabChecklist.md`.
+The project contains tools for a scripted editor capture, but no final assessment video is included.
+Record the 3–5 minute demonstration on a real headset using `Docs/QuestLabChecklist.md`.
 
 ## Report
 
@@ -65,8 +64,8 @@ from the user test.
   (shot or dry click, impact clank) and haptically (0.8 live / 0.25 empty), and the placard restates the
   chamber count and hit count in world space. The player never has to guess what happened.
 - **Comfort.** No locomotion, so no vection-induced sickness. The table is at 0.83 m, inside the
-  comfortable reach envelope for a standing player, and recoil is expressed as a short gun kick plus a
-  haptic pulse rather than camera shake, which keeps the head stable.
+  comfortable reach envelope for a standing player. The prototype keeps the head stable and uses
+  controller haptics, a visible shot tracer, and target feedback instead of camera shake.
 - **Error recovery.** There is no walk-around, so a gun dropped under the table would end the session;
   it is returned to its resting pose after 2.5 s out of reach.
 - **Accessibility.** Either controller can grab and fire; the feedback is redundant across sight, sound
